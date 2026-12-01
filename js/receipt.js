@@ -171,20 +171,41 @@ export function splitAmount(amountCents, split, personIds) {
 // bei Bons mit, die sie ausdrücklich führen (`receipt.participantIds`) — sonst
 // würde ein einmal angelegter Gast jede spätere Abrechnung mit einer leeren
 // Spalte aufblähen. Ohne `participantIds` (Altbestand) gilt die feste Besetzung.
+//
+// „NUR GEZIELT" (`person.explicitOnly`, z.B. ein Haustier): diese Person ist an
+// JEDEM Bon verfügbar, bekommt aber nur, was ihr ausdrücklich zugeordnet wird
+// („nur Loki" oder per %-Editor). Beim Teilen und bei Pfand/Leergut zählt sie
+// NIE mit — „teilen" heißt gleichmäßig über die übrigen (`shareIds`). In den
+// Auswertungen erscheint ihre Spalte nur, wenn sie wirklich etwas bekommen hat.
 export function receiptPersonIds(receipt, settings) {
   const persons = settings?.persons || [];
   const all = persons.map((p) => p.id);
   if (!all.length) return [];
+  const explicit = new Set(persons.filter((p) => p.explicitOnly).map((p) => p.id));
+  const regular = all.filter((pid) => !explicit.has(pid));
   const listed = Array.isArray(receipt?.participantIds)
-    ? receipt.participantIds.filter((pid) => all.includes(pid))
+    ? receipt.participantIds.filter((pid) => regular.includes(pid))
     : null;
+  let base;
+  if (listed && listed.length) base = listed;
+  else {
+    const fixed = persons.filter((p) => !p.optional && !p.explicitOnly).map((p) => p.id);
+    base = fixed.length ? fixed : regular;
+  }
   // Reihenfolge immer aus den Einstellungen — die Restcent-Verteilung hängt daran.
-  if (listed && listed.length) return all.filter((pid) => listed.includes(pid));
-  const fixed = persons.filter((p) => !p.optional).map((p) => p.id);
-  return fixed.length ? fixed : all;
+  return all.filter((pid) => base.includes(pid) || explicit.has(pid));
 }
 
-// Die feste Besetzung (alle Nicht-Gäste) — Startbesetzung jedes neuen Bons.
+// Wer beim „teilen" (und bei Pfand/Leergut) mitzählt: alle Beteiligten außer
+// den „nur gezielt"-Personen. Bleibt niemand übrig, zählen alle.
+export function shareIds(personIds, settings) {
+  const explicit = new Set((settings?.persons || []).filter((p) => p.explicitOnly).map((p) => p.id));
+  const out = personIds.filter((pid) => !explicit.has(pid));
+  return out.length ? out : personIds;
+}
+
+// Die feste Besetzung (alle Nicht-Gäste) — Startbesetzung jedes neuen Bons
+// (inkl. der immer verfügbaren „nur gezielt"-Personen).
 export function defaultParticipantIds(settings) {
   return receiptPersonIds(null, settings);
 }
@@ -192,10 +213,14 @@ export function defaultParticipantIds(settings) {
 // Besetzung eines Bons ändern: gleichmäßig geteilte Positionen bleiben
 // gleichmäßig geteilt (jetzt über die neue Runde), alles andere wird nur auf
 // die neue Besetzung normalisiert — ein hinzukommender Gast startet dort bei 0 %.
-export function reassignSplits(items, oldIds, newIds) {
+export function reassignSplits(items, oldIds, newIds, settings = null) {
+  const oldShare = shareIds(oldIds, settings);
+  const newShare = shareIds(newIds, settings);
   return (items || []).map((item) => ({
     ...item,
-    split: isEvenSplit(item.split, oldIds) ? evenSplit(newIds) : normalizeSplit(item.split, newIds),
+    split: isEvenSplit(item.split, oldShare)
+      ? normalizeSplit(evenSplit(newShare), newIds)
+      : normalizeSplit(item.split, newIds),
   }));
 }
 
@@ -274,7 +299,8 @@ export function vatTotals(receipt, settings) {
 
 // ── Effektive Position ────────────────────────────────────────────────────────
 // Wendet die Pfand-Zwangsregeln an: Pfand & Leergut → gleichmäßiger Split über
-// alle Personen + Pfand-Kategorie. Rückgabe-Beträge werden negativ gezwungen.
+// alle TEILENDEN Personen (nie „nur gezielt") + Pfand-Kategorie. Rückgabe-
+// Beträge werden negativ gezwungen.
 export function effectiveItem(item, settings, personIds = defaultParticipantIds(settings), netPrices = false) {
   const isDeposit = item.kind === 'deposit' || item.kind === 'deposit_return';
   let priceCents = Math.round(item.priceCents) || 0;
@@ -284,7 +310,9 @@ export function effectiveItem(item, settings, personIds = defaultParticipantIds(
     ...item,
     priceCents,
     categoryId: isDeposit ? settings.depositCategoryId : item.categoryId,
-    split: isDeposit ? evenSplit(personIds) : normalizeSplit(item.split, personIds),
+    split: isDeposit
+      ? normalizeSplit(evenSplit(shareIds(personIds, settings)), personIds)
+      : normalizeSplit(item.split, personIds),
   };
 }
 
@@ -367,9 +395,14 @@ function accumulateExact(acc, receipt, settings) {
     const name = String(item.name || '').trim();
     if (name && !row.itemNames.includes(name)) row.itemNames.push(name);
     row.itemList.push({ name: name || 'Ohne Namen', cents: item.priceCents, count: 1 });
-    // Gleichmäßig = über DIESEN Bon geteilt (jeder Bon mit seiner Besetzung).
-    const even = isEvenSplit(item.split, personIds);
-    const shares = exactShares(item.priceCents, item.split, personIds, even);
+    // Gleichmäßig = über die TEILENDEN dieses Bons (jeder Bon mit seiner
+    // Besetzung; „nur gezielt"-Personen zählen nie mit).
+    const share = shareIds(personIds, settings);
+    const even = isEvenSplit(item.split, share);
+    const shares = even
+      ? exactShares(item.priceCents, item.split, share, true)
+      : exactShares(item.priceCents, item.split, personIds, false);
+    personIds.forEach((pid) => { shares[pid] = shares[pid] || 0; });
     personIds.forEach((pid) => { acc.personTotals[pid] = (acc.personTotals[pid] || 0) + shares[pid]; });
     if (even) {
       row.sharedTotal += item.priceCents;
@@ -383,7 +416,12 @@ function accumulateExact(acc, receipt, settings) {
 
 // Erst hier wird gerundet: jede Tabellenzelle-Gruppe summiert exakt auf ihre
 // (ganzzahlige) Cent-Summe, die Personen-Gesamtsummen exakt auf grandTotal.
-function roundExact(acc, personIds) {
+function roundExact(acc, allIds, settings) {
+  // „nur gezielt"-Personen ohne einen einzigen Cent bekommen keine leere Spalte.
+  const explicit = new Set((settings?.persons || []).filter((p) => p.explicitOnly).map((p) => p.id));
+  const personIds = allIds.filter((pid) => !explicit.has(pid)
+    || snap(acc.personTotals[pid] || 0) !== 0
+    || [...acc.byCat.values()].some((r) => snap(r.single[pid] || 0) !== 0));
   const rows = [...acc.byCat.values()]
     .filter((r) => r.total !== 0 || r.sharedTotal !== 0 || personIds.some((pid) => snap(r.single[pid] || 0) !== 0))
     .map((r) => ({
@@ -402,7 +440,7 @@ export function receiptSummary(receipt, settings) {
   const personIds = receiptPersonIds(receipt, settings);
   const acc = emptyExact(settings, personIds);
   accumulateExact(acc, receipt, settings);
-  return roundExact(acc, personIds);
+  return roundExact(acc, personIds, settings);
 }
 
 // Summe der Positionsbeträge (zur Plausibilitätsprüfung gegen den Bon-Gesamtbetrag).
@@ -434,7 +472,7 @@ export function monthSummary(receipts, settings, yearMonth) {
   // gelten, weil der Gast dort 0 % hätte.
   const acc = emptyExact(settings, personIds);
   list.forEach((r) => accumulateExact(acc, r, settings));
-  const out = roundExact(acc, personIds);
+  const out = roundExact(acc, personIds, settings);
   // Im Monat gleichnamige Artikel zusammenfassen („2× Blume"), sonst wird die
   // Liste über viele Bons zu lang.
   out.rows = out.rows.map((r) => ({ ...r, itemList: mergeItemList(r.itemList) }));
@@ -466,7 +504,10 @@ export function unbookedCount(receipts) {
 // nichts zu tun, wem die Positionen zugeordnet werden. Standard ist die erste
 // Person aus den Einstellungen; eine gelöschte Person fällt darauf zurück.
 export function payerId(receipt, settings) {
-  const all = (settings?.persons || []).map((p) => p.id);
+  // „nur gezielt"-Personen (Haustier) zahlen nie.
+  const persons = settings?.persons || [];
+  const payers = persons.filter((p) => !p.explicitOnly);
+  const all = (payers.length ? payers : persons).map((p) => p.id);
   if (!all.length) return null;
   return all.includes(receipt?.paidBy) ? receipt.paidBy : all[0];
 }

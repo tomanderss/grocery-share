@@ -318,6 +318,7 @@ label { display: flex; flex-direction: column; gap: 4px; font-size: .76rem; colo
 .who-label { font-size: .85rem; color: var(--text2); font-weight: 700; }
 .chip-btn.active { border-style: solid; border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .who-toggle { flex: none; }
+.who-mode { flex: none; width: auto; padding: 5px 8px; font-size: .8rem; }
 
 /* Netto-Bons: Steuersatz direkt im Chip wählbar, damit die Position-Pill
    kompakt bleibt (select erbt Chip-Typo, keine eigene Box). */
