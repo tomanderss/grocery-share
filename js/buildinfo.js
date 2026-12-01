@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.31';
-export const BUILD_HASH = '8c66686';
+export const BUILD      = '0.32';
+export const BUILD_HASH = 'ebfee03';
 
 export const CHANGELOG = [
+  {
+    "version": "0.32",
+    "date": "01.12.2026",
+    "changes": [
+      "- Neu: Personen-Modus „nur gezielt\" (z. B. für Loki, den Hund) – in den Einstellungen neben „immer dabei\" und „Gast\". So eine Person ist an jedem Bon wählbar („nur Loki\" oder per %-Editor), zählt aber nie beim Teilen, bei Pfand/Leergut oder Gesamtrabatten mit und kann nicht bezahlen. Ihre Spalte erscheint nur, wenn ihr wirklich etwas zugeordnet ist. Beim Umstellen werden bisher geteilte Positionen automatisch ohne sie neu verteilt."
+    ]
+  },
   {
     "version": "0.31",
     "date": "23.11.2026",
