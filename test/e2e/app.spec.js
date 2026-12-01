@@ -189,7 +189,7 @@ test.describe('Mehrere Personen', () => {
     await page.locator('.acc-head', { hasText: 'Personen' }).click();
     await page.locator('.acc-body input[placeholder="Neue Person …"]').fill('Lisa');
     await page.locator('.acc-body .iconbtn.accent').click();
-    await page.locator('.cat-row .who-toggle').nth(2).click();
+    await page.locator('.cat-row .who-mode').nth(2).selectOption('fixed');
     await page.locator('.topbar .iconbtn').click();
 
     // Bon: Split-Buttons zeigen alle drei Personen + teilen + %
@@ -528,14 +528,47 @@ test.describe('Gäste', () => {
     await gotoApp(page);
     await addGuest(page);
     await page.locator('.home-head .iconbtn').click(); // Akkordeon ist von addGuest noch offen
-    const toggle = page.locator('.cat-row .who-toggle').nth(2);
-    await expect(toggle).toHaveText('Gast');
-    await toggle.click();
-    await expect(toggle).toHaveText('immer');
+    const mode = page.locator('.cat-row .who-mode').nth(2);
+    await expect(mode).toHaveValue('guest');
+    await mode.selectOption('fixed');
+    await expect(mode).toHaveValue('fixed');
     await page.locator('.topbar .iconbtn').click();
     // jetzt ist er bei neuen Bons automatisch dabei
     await seedReceipt(page, { store: 'REWE', items: [item()] });
     await expect(page.locator('.split-btns button')).toHaveCount(5);
+  });
+
+  test('„nur gezielt" (Haustier): nie beim Teilen/Pfand, nur explizit, Spalte nur wenn nötig', async ({ page }) => {
+    await gotoApp(page);
+    await addGuest(page, 'Loki');
+    await page.locator('.home-head .iconbtn').click();
+    await page.locator('.cat-row .who-mode').nth(2).selectOption('explicit');
+    await page.locator('.topbar .iconbtn').click();
+    await seedReceipt(page, {
+      store: 'Fressnapf',
+      items: [
+        item({ name: 'Brot', priceCents: 300, priceInput: '3,00', split: { p1: 50, p2: 50 } }),
+        item({ name: 'Pfand', priceCents: 25, priceInput: '0,25', kind: 'deposit' }),
+      ],
+    });
+    // Loki ist ohne „Dabei" wählbar, teilen bleibt 50:50 zwischen Tom & Tara
+    const btns = page.locator('.split-btns').first().locator('button');
+    await expect(btns).toHaveText(['Tom', 'Tara', 'Loki', '50:50', '%']);
+    await expect(page.locator('.who-row.guest-row')).toHaveCount(0);
+    await expect(page.locator('.payer-row')).not.toContainText('Loki');
+    // Auswertung ohne Loki-Zuordnung: keine Loki-Spalte
+    await page.locator('.review-actions .btn-primary').click();
+    await page.waitForSelector('.screen.summary');
+    await expect(page.locator('.sum-table thead')).not.toContainText('Loki');
+    await expect(page.locator('.sum-table tfoot td.num')).toHaveText(['1,63 €', '1,62 €']);
+    // Hundefutter explizit an Loki → Spalte erscheint, Teilen/Pfand bleibt bei Tom & Tara
+    await page.evaluate(() => {
+      const r = window.__gs.state.receipts[0];
+      r.items.push({ id: 'futter', name: 'Hundefutter', qty: 1, priceCents: 500, priceInput: '5,00',
+        categoryId: 'einkaufen', split: { p1: 0, p2: 0, [window.__gs.state.settings.persons[2].id]: 100 }, kind: 'normal' });
+    });
+    await expect(page.locator('.sum-table thead')).toContainText('Loki');
+    await expect(page.locator('.sum-table tfoot td.num')).toHaveText(['1,63 €', '1,62 €', '5,00 €']);
   });
 
   test('%-Editor zeigt nur die am Bon Beteiligten, keine abwesenden Gäste', async ({ page }) => {

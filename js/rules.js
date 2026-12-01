@@ -68,16 +68,17 @@ export function matchRule(rules, name) {
 }
 
 // ── Split-Kodierung ──────────────────────────────────────────────────────────
-export function splitKeyOf(split, personIds) {
+// shareIds: wer beim „teilen" zählt (ohne „nur gezielt"-Personen); Standard alle.
+export function splitKeyOf(split, personIds, shareIds = personIds) {
   const s = normalizeSplit(split, personIds);
-  if (isEvenSplit(s, personIds)) return 'shared';
+  if (isEvenSplit(s, shareIds)) return 'shared';
   const solo = personIds.find((pid) => (s[pid] || 0) === 100);
   if (solo) return solo;
   return personIds.map((pid) => `${pid}=${s[pid] || 0}`).join('|');
 }
 
-export function splitFromKey(key, personIds) {
-  if (key === 'shared') return evenSplit(personIds);
+export function splitFromKey(key, personIds, shareIds = personIds) {
+  if (key === 'shared') return normalizeSplit(evenSplit(shareIds), personIds);
   if (personIds.includes(key)) {
     return Object.fromEntries(personIds.map((pid) => [pid, pid === key ? 100 : 0]));
   }
@@ -107,14 +108,14 @@ export function normalizeRules(raw, personIds) {
 
 // ── Vorhersage & Begründung ──────────────────────────────────────────────────
 // Häufigste Kategorie + häufigster Split, mit Konfidenz (Anteil des Siegers).
-export function predictRule(rule, personIds) {
+export function predictRule(rule, personIds, shareIds = personIds) {
   const splits = Object.entries(rule.splitStats || {}).sort((a, b) => b[1] - a[1]);
   if (!splits.length) return null;
   const total = splits.reduce((a, [, n]) => a + n, 0);
   const cats = Object.entries(rule.categoryStats || {}).sort((a, b) => b[1] - a[1]);
   return {
     categoryId: cats[0]?.[0],
-    split: splitFromKey(splits[0][0], personIds),
+    split: splitFromKey(splits[0][0], personIds, shareIds),
     splitKey: splits[0][0],
     confidencePct: Math.round((splits[0][1] / total) * 100),
     total,
@@ -147,12 +148,12 @@ export function ruleDistributionLabel(rule, persons) {
 // Regeln auf frisch analysierte Positionen anwenden: die häufigste Zuordnung
 // wird vorausgewählt, ruleInfo trägt die Begründung in die UI. Pfand ist
 // zwangsgeregelt und wird nie überschrieben.
-export function applyRules(items, rules, personIds, persons) {
+export function applyRules(items, rules, personIds, persons, shareIds = personIds) {
   return items.map((item) => {
     if (item.kind === 'deposit' || item.kind === 'deposit_return') return item;
     const rule = matchRule(rules, item.name);
     if (!rule) return item;
-    const pred = predictRule(rule, personIds);
+    const pred = predictRule(rule, personIds, shareIds);
     if (!pred) return item;
     return {
       ...item,
@@ -172,7 +173,7 @@ export function applyRules(items, rules, personIds, persons) {
 // Beim Abschließen eines Bons lernen: jede bestätigte Nicht-Pfand-Position
 // erhöht den Zähler ihrer Zuordnung — auch bei nur ÄHNLICHEM Namen wird die
 // bestehende Regel fortgeschrieben (kein Duplikat je Schreibvariante).
-export function learnFromReceipt(rules, receipt, now, personIds, maxRules = MAX_RULES) {
+export function learnFromReceipt(rules, receipt, now, personIds, maxRules = MAX_RULES, shareIds = personIds) {
   let out = rules.map((r) => ({
     ...r,
     splitStats: { ...r.splitStats },
@@ -182,7 +183,7 @@ export function learnFromReceipt(rules, receipt, now, personIds, maxRules = MAX_
     if (item.kind === 'deposit' || item.kind === 'deposit_return') return;
     const key = normalizeKey(item.name);
     if (!key) return;
-    const splitKey = splitKeyOf(item.split, personIds);
+    const splitKey = splitKeyOf(item.split, personIds, shareIds);
     const rule = out.find((r) => r.key === key) || matchRule(out, item.name);
     if (rule) {
       rule.splitStats[splitKey] = (rule.splitStats[splitKey] || 0) + 1;
@@ -214,11 +215,13 @@ export function learnFromReceipt(rules, receipt, now, personIds, maxRules = MAX_
 export function rulesForPrompt(rules, persons, categories, limit = 120) {
   const catName = (id) => categories.find((c) => c.id === id)?.name || id;
   const personIds = persons.map((p) => p.id);
+  const regular = persons.filter((p) => !p.explicitOnly).map((p) => p.id);
+  const shareIds = regular.length ? regular : personIds;
   return [...rules]
     .sort((a, b) => (b.count - a.count) || (b.updatedAt - a.updatedAt))
     .slice(0, limit)
     .map((r) => {
-      const pred = predictRule(r, personIds);
+      const pred = predictRule(r, personIds, shareIds);
       if (!pred) return null;
       return `${r.name} → ${catName(pred.categoryId)}, bisher ${ruleDistributionLabel(r, persons)}`;
     })

@@ -152,7 +152,9 @@ function extractionSchema(settings) {
 
 function extractionPrompt(settings, ruleLines, fileCount = 1) {
   const cats = settings.categories.map((c) => `- ${c.id}: ${c.name}`).join('\n');
-  const persons = settings.persons.map((p) => `- ${p.id}: ${p.name}`).join('\n');
+  const persons = settings.persons.map((p) => (p.explicitOnly
+    ? `- ${p.id}: ${p.name} — NUR GEZIELT: ausschließlich Artikel, die eindeutig nur für ${p.name} sind (z.B. Tierfutter, Leckerlis, Tierbedarf). Bei „shared" zählt ${p.name} nie mit; im Zweifel NICHT ${p.name}.`
+    : `- ${p.id}: ${p.name}`)).join('\n');
   const rules = ruleLines.length
     ? `\nBisher gelernte Zuordnungen (Produkt → Kategorie, Aufteilung). Nutze sie, um auch ähnliche neue Produkte im selben Stil zuzuordnen:\n${ruleLines.map((l) => `- ${l}`).join('\n')}`
     : '';

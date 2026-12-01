@@ -155,3 +155,18 @@ describe('rulesForPrompt', () => {
     assert.match(lines[0], /Cola Zero → Getränke, bisher 100 % nur Tom \(1×\)/);
   });
 });
+
+describe('Regeln mit „nur gezielt"-Person', () => {
+  const ALL = ['p1', 'p2', 'dog'];
+  const SHARE = ['p1', 'p2'];
+  test('„geteilt" heißt nur unter den Teilenden — Loki bleibt bei 0', () => {
+    assert.equal(splitKeyOf({ p1: 50, p2: 50, dog: 0 }, ALL, SHARE), 'shared');
+    assert.deepEqual(splitFromKey('shared', ALL, SHARE), { p1: 50, p2: 50, dog: 0 });
+    assert.equal(splitKeyOf({ p1: 0, p2: 0, dog: 100 }, ALL, SHARE), 'dog');
+  });
+  test('gelerntes „geteilt" wird bei neuer Analyse ohne Loki vorgeschlagen', () => {
+    const rules = learnFromReceipt([], { items: [{ name: 'Brot', categoryId: 'einkaufen', split: { p1: 50, p2: 50, dog: 0 } }] }, 1, ALL, undefined, SHARE);
+    const [it] = applyRules([{ name: 'Brot', kind: 'normal', split: {} }], rules, ALL, [], SHARE);
+    assert.deepEqual(it.split, { p1: 50, p2: 50, dog: 0 });
+  });
+});

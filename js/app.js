@@ -13,7 +13,7 @@ import {
 import {
   formatCents, toCents, evenSplit, normalizeSplit, isEvenSplit, proportionalSplit, rebalanceSplit,
   receiptSummary, monthSummary, itemsTotal, receiptMonth, moveById,
-  receiptPersonIds, defaultParticipantIds, reassignSplits, unbookedCount, payerId, paidTotals,
+  receiptPersonIds, shareIds, defaultParticipantIds, reassignSplits, unbookedCount, payerId, paidTotals,
   VAT_RATES, grossCents, vatTotals, itemGrossCents,
 } from './receipt.js';
 import {
@@ -191,6 +191,17 @@ function activePids() {
   return receiptPersonIds(currentReceipt(), state.settings);
 }
 
+// Wer am offenen Bon beim „teilen"/Pfand mitzählt (ohne „nur gezielt").
+function sharePids() {
+  return shareIds(activePids(), state.settings);
+}
+
+// „teilen"-Split über die Teilenden, „nur gezielt"-Personen explizit mit 0 %.
+function sharedSplit(pids = activePids()) {
+  return normalizeSplit(evenSplit(shareIds(pids, state.settings)), pids);
+}
+
+
 // Personen-Objekte der Beteiligten (Reihenfolge wie in den Einstellungen) —
 // z.B. für den Prozent-Editor, der sonst auch nicht beteiligte Gäste zeigt.
 function activePersons() {
@@ -208,7 +219,7 @@ function addItem() {
     priceCents: 0,
     priceInput: '',
     categoryId: state.settings.defaultCategoryId,
-    split: evenSplit(activePids()),
+    split: sharedSplit(),
     kind: 'normal',
     needsReview: false,
   });
@@ -301,7 +312,7 @@ function finalizeReceipt() {
     // die manuell angefassten (sonst zählt jedes Speichern die Statistik hoch).
     const learnItems = r.wasFinal ? r.items.filter((i) => i.touched) : r.items;
     if (learnItems.length) {
-      state.rules = learnFromReceipt(state.rules, { items: learnItems }, Date.now(), activePids());
+      state.rules = learnFromReceipt(state.rules, { items: learnItems }, Date.now(), activePids(), undefined, sharePids());
       persistRules();
     }
   }
@@ -387,7 +398,7 @@ function onTotalInput(r, ev) {
 // Split-Schnellwahl: 'shared' | pid | 'custom'
 function setQuickSplit(item, mode) {
   const pids = activePids();
-  if (mode === 'shared') item.split = evenSplit(pids);
+  if (mode === 'shared') item.split = sharedSplit(pids);
   else if (pids.includes(mode)) item.split = Object.fromEntries(pids.map((pid) => [pid, pid === mode ? 100 : 0]));
   else {
     state.splitEditor = {
@@ -427,7 +438,7 @@ function hasBadges(item) {
 
 function splitMode(item) {
   const pids = activePids();
-  if (isEvenSplit(item.split, pids)) return 'shared';
+  if (isEvenSplit(item.split, sharePids())) return 'shared';
   const solo = pids.find((pid) => (item.split[pid] || 0) === 100);
   return solo || 'custom';
 }
@@ -435,7 +446,7 @@ function splitMode(item) {
 function splitLabel(item) {
   const pids = activePids();
   const mode = splitMode(item);
-  if (mode === 'shared') return pids.length === 2 ? 'geteilt 50 : 50' : 'gleichmäßig geteilt';
+  if (mode === 'shared') return sharePids().length === 2 ? 'geteilt 50 : 50' : 'gleichmäßig geteilt';
   if (pids.includes(mode)) return `nur ${personName(mode)}`;
   return pids.filter((pid) => (item.split[pid] || 0) > 0)
     .map((pid) => `${personName(pid)} ${item.split[pid]}%`).join(' / ');
@@ -572,15 +583,50 @@ function addPerson() {
   toast(`${name} angelegt — als Gast. Pro Bon mit „+ ${name}" dazuschalten.`);
 }
 
-// Gast ⇄ feste Besetzung. Fest heißt: ab sofort bei jedem neuen Bon dabei.
-function togglePersonFixed(p) {
-  if (!p.optional && state.settings.persons.filter((x) => !x.optional).length <= 2) {
-    toast('Mindestens zwei Personen müssen fest dabei sein', 'warn');
+// Modus einer Person: 'fixed' (immer dabei) | 'guest' (nur an ausgewählten
+// Bons) | 'explicit' (nur gezielt, z.B. Haustier: an jedem Bon wählbar, aber
+// NIE beim Teilen oder Pfand — nur, was ihr ausdrücklich zugeordnet wird).
+function personMode(p) {
+  return p.explicitOnly ? 'explicit' : (p.optional ? 'guest' : 'fixed');
+}
+
+const PERSON_MODE_LABEL = { fixed: 'immer dabei', guest: 'Gast', explicit: 'nur gezielt' };
+
+function setPersonMode(p, mode) {
+  const prev = personMode(p);
+  if (mode === prev) return;
+  const fixedAfter = state.settings.persons.filter((x) => (x.id === p.id ? mode : personMode(x)) === 'fixed').length;
+  if (fixedAfter < 2) {
+    toast('Mindestens zwei Personen müssen „immer dabei" sein', 'warn');
     return;
   }
-  if (p.optional) delete p.optional; else p.optional = true;
+  // Geteilte Positionen merken, BEVOR sich ändert, wer beim Teilen mitzählt —
+  // danach werden sie über die neue Runde der Teilenden umgelegt. So wird z.B.
+  // ein Haustier, das bisher beim Teilen mitgezählt hat, aus allen geteilten
+  // Positionen herausgenommen.
+  const sharedBefore = state.receipts.map((r) => {
+    const pids = receiptPersonIds(r, state.settings);
+    const share = shareIds(pids, state.settings);
+    return r.items.filter((i) => i.kind === 'normal' && isEvenSplit(i.split, share)).map((i) => i.id);
+  });
+  delete p.optional; delete p.explicitOnly;
+  if (mode === 'guest') p.optional = true;
+  if (mode === 'explicit') p.explicitOnly = true;
+  let moved = 0;
+  state.receipts.forEach((r, k) => {
+    const pids = receiptPersonIds(r, state.settings);
+    const ids = new Set(sharedBefore[k]);
+    r.items.forEach((i) => {
+      if (!ids.has(i.id)) return;
+      const next = sharedSplit(pids);
+      if (JSON.stringify(normalizeSplit(i.split, pids)) !== JSON.stringify(next)) moved++;
+      i.split = next;
+    });
+  });
   persistSettings();
-  toast(p.optional ? `${p.name} ist jetzt Gast` : `${p.name} ist jetzt immer dabei`);
+  if (moved) persistReceipts();
+  log('app', 'person mode changed', { mode, moved });
+  toast(`${p.name}: ${PERSON_MODE_LABEL[mode]}` + (moved ? ` — ${moved} geteilte Position(en) neu verteilt` : ''));
 }
 
 // Person (Gast ODER fest) für den offenen Bon dazuschalten oder abwählen — so
@@ -594,7 +640,7 @@ function toggleParticipant(pid) {
   if (next.length < 1) { toast('Mindestens eine Person muss beteiligt sein', 'warn'); return; }
   const order = state.settings.persons.map((x) => x.id).filter((x) => next.includes(x));
   r.participantIds = order;
-  r.items = reassignSplits(r.items, before, order);
+  r.items = reassignSplits(r.items, before, receiptPersonIds(r, state.settings), state.settings);
   r.items.forEach((i) => { i.touched = true; });
   persistReceipts();
   log('bon', 'participants changed', { count: order.length });
@@ -614,7 +660,7 @@ function setKind(item, kind) {
   item.kind = kind;
   if (kind === 'deposit' || kind === 'deposit_return') {
     item.categoryId = state.settings.depositCategoryId;
-    item.split = evenSplit(activePids());
+    item.split = sharedSplit();
     if (kind === 'deposit_return' && item.priceCents > 0) {
       item.priceCents = -item.priceCents;
       item.priceInput = (item.priceCents / 100).toFixed(2).replace('.', ',');
@@ -810,7 +856,7 @@ function loadImage(file) {
 // genutzt für neue Bons UND für die Neu-Analyse bestehender Bons.
 function itemsFromAnalysis(result, pids = defaultParticipantIds(state.settings)) {
   let items = (result.items || []).map((it) => {
-    let split = evenSplit(pids);
+    let split = sharedSplit(pids);
     let needsReview = false;
     if (pids.includes(it.assignment)) {
       split = Object.fromEntries(pids.map((pid) => [pid, pid === it.assignment ? 100 : 0]));
@@ -837,7 +883,7 @@ function itemsFromAnalysis(result, pids = defaultParticipantIds(state.settings))
   });
   // Gelernte Regeln schlagen die KI-Vorschläge (unscharfes Matching + häufigste
   // Zuordnung; ruleInfo trägt die Begründung in die Review-Ansicht).
-  return applyRules(items, state.rules, pids, state.settings.persons)
+  return applyRules(items, state.rules, pids, state.settings.persons, shareIds(pids, state.settings))
     .map((i) => (i.fromRule ? { ...i, needsReview: false } : i));
 }
 
@@ -1358,11 +1404,11 @@ const app = createApp({
       openOriginals, openPdf,
       addItem, removeItem, onPriceInput, onNameInput, onTotalInput, setQuickSplit, splitMode, splitLabel,
       applySplitEditor, editorResult, onSplitSlider, toggleLock, setKind, pickCategory, hasBadges, DEPOSIT_PICK, finalizeReceipt, reopenReceipt, discardChanges,
-      addPerson, removePerson, togglePersonFixed, toggleParticipant,
+      addPerson, removePerson, setPersonMode, personMode, toggleParticipant,
       toggleNetPrices, setVatRate, vatOptions, grossCents, vat, itemGross,
       availableModels, refreshModels, modelForecast, modelForecastLabel,
       HOME_RECEIPTS,
-      activePids, activePersons,
+      activePids, activePersons, sharePids,
       summaryFor, copySummary, summaryToTSV, shiftMonth,
       toggleBooked, bookedLabel, unbookedCount,
       payerOf, payerName, setPayer,
@@ -1488,12 +1534,12 @@ ${receiptRow('state.receipts', true)}
         </div>
         <div class="who-row payer-row">
           <span class="who-label">Bezahlt:</span>
-          <button v-for="p in state.settings.persons" :key="p.id" class="chip chip-btn"
+          <button v-for="p in state.settings.persons.filter((x) => !x.explicitOnly)" :key="p.id" class="chip chip-btn"
                   :class="{ active: payerOf(receipt) === p.id }" @click="setPayer(receipt, p.id)">{{ p.name }}</button>
         </div>
-        <div v-if="state.settings.persons.length > 2 || !activePids().length" class="who-row guest-row">
+        <div v-if="state.settings.persons.filter((x) => !x.explicitOnly).length > 2" class="who-row guest-row">
           <span class="who-label">Dabei:</span>
-          <button v-for="p in state.settings.persons" :key="p.id" class="chip chip-btn"
+          <button v-for="p in state.settings.persons.filter((x) => !x.explicitOnly)" :key="p.id" class="chip chip-btn"
                   :class="{ active: activePids().includes(p.id), fixed: !p.optional }"
                   @click="toggleParticipant(p.id)">
             <span v-if="!activePids().includes(p.id)">+ </span>{{ p.name }}
@@ -1525,7 +1571,7 @@ ${receiptRow('state.receipts', true)}
             </select>
             <div class="split-btns" v-if="item.kind === 'normal'">
               <button v-for="pid in activePids()" :key="pid" :class="{ active: splitMode(item) === pid }" @click="setQuickSplit(item, pid)">{{ personName(pid) }}</button>
-              <button :class="{ active: splitMode(item) === 'shared' }" @click="setQuickSplit(item, 'shared')">{{ activePids().length === 2 ? '50:50' : 'teilen' }}</button>
+              <button :class="{ active: splitMode(item) === 'shared' }" @click="setQuickSplit(item, 'shared')">{{ sharePids().length === 2 ? '50:50' : 'teilen' }}</button>
               <button :class="{ active: splitMode(item) === 'custom' }" @click="setQuickSplit(item, 'custom')">%</button>
             </div>
           </div>
@@ -1760,10 +1806,11 @@ ${receiptRow('monthReceipts', false)}
             <span class="rr-grip" title="Ziehen zum Umsortieren" aria-label="Ziehen zum Umsortieren"
                   @pointerdown="startPersonDrag($event, p)" v-html="ic('grip', 18)"></span>
             <input v-model="p.name" @change="persistSettings">
-            <button class="chip chip-btn who-toggle" :class="{ active: !p.optional }" @click="togglePersonFixed(p)"
-                    :title="p.optional ? 'Gast — nur bei ausgewählten Bons dabei' : 'Immer dabei'">
-              {{ p.optional ? 'Gast' : 'immer' }}
-            </button>
+            <select class="who-mode" :value="personMode(p)" @change="setPersonMode(p, $event.target.value); $event.target.value = personMode(p)">
+              <option value="fixed">immer dabei</option>
+              <option value="guest">Gast</option>
+              <option value="explicit">nur gezielt</option>
+            </select>
             <button class="iconbtn small" @click="removePerson(p)" v-html="ic('trash', 16)" :disabled="state.settings.persons.length <= 2" aria-label="Person entfernen"></button>
           </div>
           </div>
@@ -1771,6 +1818,7 @@ ${receiptRow('monthReceipts', false)}
             <input v-model="state.newPersonName" placeholder="Neue Person …" @keyup.enter="addPerson">
             <button class="iconbtn small accent" @click="addPerson" v-html="ic('plus', 18)" aria-label="Person hinzufügen"></button>
           </div>
+          <div class="hint"><b>nur gezielt</b> (z.B. ein Haustier): an jedem Bon wählbar („nur Loki" oder per %), zählt aber NIE beim Teilen, bei Pfand/Leergut oder Gesamtrabatten mit und kann nicht bezahlen. In der Auswertung erscheint die Spalte nur, wenn sie wirklich etwas bekommen hat.</div>
           <div class="hint"><b>Gast vs. immer:</b> „immer" heißt, die Person ist bei jedem neuen Bon von Anfang an dabei. Ein <b>Gast</b> taucht nirgends auf, bis du ihn an einem Bon über „Dabei:" dazuschaltest. Über „Dabei:" lässt sich an jedem Bon — auch an älteren — jede Person zu- oder abwählen. Die Reihenfolge hier (Griff links) ist die Spaltenreihenfolge in allen Tabellen — so bläht eine selten beteiligte Person die Abrechnung nicht mit leeren Spalten auf. In der Monatsübersicht erscheint ein Gast nur in den Monaten, in denen er wirklich dabei war.</div>
           <div class="hint">„teilen" heißt immer: exakt gleichmäßig auf ALLE am Bon Beteiligten. Pfand und Leergut werden ebenfalls auf alle gleichmäßig verteilt. Über den %-Knopf an jeder Position lässt sich jede Person einzeln prozentual beteiligen.</div>
         </div>

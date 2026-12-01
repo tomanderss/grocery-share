@@ -4,7 +4,7 @@ import {
   toCents, formatCents, evenSplit, isEvenSplit, normalizeSplit, proportionalSplit, rebalanceSplit,
   splitAmount, effectiveItem, receiptSummary, itemsTotal, monthSummary, receiptMonth,
   receiptPersonIds, defaultParticipantIds, reassignSplits, splitEvenly, unbookedCount,
-  payerId, paidTotals, moveReceipt, moveById, mergeItemList,
+  payerId, paidTotals, moveReceipt, moveById, mergeItemList, shareIds,
   grossCents, vatTotals, VAT_RATES, itemGrossCents,
 } from '../../js/receipt.js';
 
@@ -624,5 +624,44 @@ describe('Artikelliste mit Preisen (Sonstiges)', () => {
     const m = monthSummary([bon('1'), bon('2', { netPrices: true, items: [item({ name: 'Vase', categoryId: 'sonstiges', priceCents: 1000, vatRate: 19 })] }), bon('3')], SETTINGS, '2026-05');
     const row = m.rows.find((r) => r.categoryId === 'sonstiges');
     assert.deepEqual(row.itemList, [{ name: 'Blume', cents: 600, count: 2 }, { name: 'Vase', cents: 1190, count: 1 }]);
+  });
+});
+
+describe('„nur gezielt" (explicitOnly, z.B. Haustier)', () => {
+  const S = { ...SETTINGS, persons: [{ id: 'p1', name: 'Tom' }, { id: 'p2', name: 'Tara' }, { id: 'dog', name: 'Loki', explicitOnly: true }] };
+
+  test('ist an jedem Bon verfügbar, zählt beim Teilen aber nie mit', () => {
+    assert.deepEqual(receiptPersonIds({}, S), ['p1', 'p2', 'dog']);
+    assert.deepEqual(receiptPersonIds({ participantIds: ['p1', 'p2'] }, S), ['p1', 'p2', 'dog']);
+    assert.deepEqual(shareIds(['p1', 'p2', 'dog'], S), ['p1', 'p2']);
+  });
+
+  test('geteilt + Pfand nur auf die Teilenden, Loki nur mit expliziter Zuordnung', () => {
+    const r = { items: [
+      item({ id: 'a', priceCents: 300, split: { p1: 50, p2: 50, dog: 0 } }),
+      item({ id: 'b', priceCents: 25, kind: 'deposit' }),
+      item({ id: 'c', priceCents: 500, split: { p1: 0, p2: 0, dog: 100 } }),
+    ] };
+    const s = receiptSummary(r, S);
+    assert.deepEqual(s.personIds, ['p1', 'p2', 'dog']);
+    assert.equal(s.personTotals.dog, 500);
+    assert.equal(s.personTotals.p1 + s.personTotals.p2, 325);
+    const row = s.rows.find((x) => x.categoryId === 'einkaufen');
+    assert.equal(row.sharedPer.dog, 0);
+    assert.equal(row.single.dog, 500);
+  });
+
+  test('ohne Zuordnung keine leere Loki-Spalte (Bon und Monat)', () => {
+    const r = { id: 'x', status: 'final', date: '2026-12-01', items: [item({ priceCents: 300 })] };
+    assert.deepEqual(receiptSummary(r, S).personIds, ['p1', 'p2']);
+    assert.deepEqual(monthSummary([r], S, '2026-12').personIds, ['p1', 'p2']);
+  });
+
+  test('reassignSplits hält Loki aus „teilen" heraus, Zahler ist nie Loki', () => {
+    const items = [item({ split: { p1: 50, p2: 50 } })];
+    const out = reassignSplits(items, ['p1', 'p2'], ['p1', 'p2', 'dog'], S);
+    assert.deepEqual(out[0].split, { p1: 50, p2: 50, dog: 0 });
+    const S2 = { ...S, persons: [S.persons[2], S.persons[0], S.persons[1]] };
+    assert.equal(payerId({}, S2), 'p1');
   });
 });
