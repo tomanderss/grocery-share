@@ -1,1 +1,0 @@
-- „Letzte Bons" auf der Startseite sind jetzt nach Einkaufsdatum sortiert (neueste zuerst). Liegt ein Entwurf oder ein noch nicht eingetragener Bon außerhalb der fünf sichtbaren, erscheint darüber eine Warnung – ein Tipp öffnet den Verlauf.
