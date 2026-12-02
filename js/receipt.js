@@ -541,6 +541,25 @@ export function moveById(list, id, toIndex) {
 
 export const moveReceipt = moveById;
 
+// Startseite „Letzte Bons": nach EINKAUFSDATUM, neueste zuerst (gleicher Tag →
+// zuletzt angelegter zuerst). Bons ohne gültiges Datum landen am Ende.
+// Der Verlauf behält dagegen die frei sortierbare Reihenfolge.
+export function sortByPurchaseDate(list) {
+  const key = (r) => (/^\d{4}-\d{2}-\d{2}$/.test(r?.date || '') ? r.date : '');
+  return (list || []).slice().sort((a, b) =>
+    key(b).localeCompare(key(a)) || (b.createdAt || 0) - (a.createdAt || 0));
+}
+
+// Was hängt außerhalb der sichtbaren `visible` Bons noch offen herum?
+// drafts = nicht abgeschlossen, unbooked = noch nicht eingetragen.
+export function hiddenOpen(sorted, visible) {
+  const rest = (sorted || []).slice(visible);
+  return {
+    drafts: rest.filter((r) => r.status === 'draft').length,
+    unbooked: rest.filter((r) => !r.booked).length,
+  };
+}
+
 // Monatsschlüssel eines Bons ('YYYY-MM'); fällt auf createdAt zurück.
 export function receiptMonth(receipt) {
   if (/^\d{4}-\d{2}/.test(receipt.date || '')) return receipt.date.slice(0, 7);

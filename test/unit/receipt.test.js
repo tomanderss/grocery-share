@@ -4,7 +4,7 @@ import {
   toCents, formatCents, evenSplit, isEvenSplit, normalizeSplit, proportionalSplit, rebalanceSplit,
   splitAmount, effectiveItem, receiptSummary, itemsTotal, monthSummary, receiptMonth,
   receiptPersonIds, defaultParticipantIds, reassignSplits, splitEvenly, unbookedCount,
-  payerId, paidTotals, moveReceipt, moveById, mergeItemList, shareIds,
+  payerId, paidTotals, moveReceipt, moveById, mergeItemList, shareIds, sortByPurchaseDate, hiddenOpen,
   grossCents, vatTotals, VAT_RATES, itemGrossCents,
 } from '../../js/receipt.js';
 
@@ -663,5 +663,26 @@ describe('„nur gezielt" (explicitOnly, z.B. Haustier)', () => {
     assert.deepEqual(out[0].split, { p1: 50, p2: 50, dog: 0 });
     const S2 = { ...S, persons: [S.persons[2], S.persons[0], S.persons[1]] };
     assert.equal(payerId({}, S2), 'p1');
+  });
+});
+
+describe('Letzte Bons nach Einkaufsdatum', () => {
+  const L = [
+    { id: 'a', date: '2026-11-02', createdAt: 5 },
+    { id: 'b', date: '2026-11-06', createdAt: 1 },
+    { id: 'c', date: '2026-11-02', createdAt: 9 },
+    { id: 'd', date: '', createdAt: 99 },
+  ];
+  test('neuestes Kaufdatum zuerst, gleicher Tag → zuletzt angelegt zuerst, ohne Datum ans Ende', () => {
+    assert.deepEqual(sortByPurchaseDate(L).map((r) => r.id), ['b', 'c', 'a', 'd']);
+    assert.deepEqual(L.map((r) => r.id), ['a', 'b', 'c', 'd']); // Original unverändert
+  });
+  test('hiddenOpen zählt nur, was außerhalb der sichtbaren liegt', () => {
+    const list = [
+      { status: 'final', booked: true }, { status: 'draft', booked: false },
+      { status: 'final', booked: false }, { status: 'draft', booked: false }, { status: 'final', booked: true },
+    ];
+    assert.deepEqual(hiddenOpen(list, 2), { drafts: 1, unbooked: 2 });
+    assert.deepEqual(hiddenOpen(list, 5), { drafts: 0, unbooked: 0 });
   });
 });

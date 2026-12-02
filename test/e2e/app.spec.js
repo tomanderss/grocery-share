@@ -1099,3 +1099,28 @@ test.describe('Bon-Zeilen', () => {
     expect(new Set(heights).size).toBe(1);
   });
 });
+
+test.describe('Startseite: Letzte Bons', () => {
+  test('nach Einkaufsdatum sortiert, Warnung für offene Bons außerhalb der letzten fünf', async ({ page }) => {
+    await gotoApp(page);
+    await page.evaluate(() => {
+      const mk = (store, date, fin, booked) => { const r = window.__gs.newDraft({ store, date }); if (fin) r.status = 'final'; r.booked = booked; };
+      mk('ALT-OFFEN', '2026-10-01', true, false);   // alt, nicht eingetragen
+      mk('ALT-ENTWURF', '2026-10-02', false, true); // alt, Entwurf
+      ['2026-11-05', '2026-11-01', '2026-11-04', '2026-11-03', '2026-11-02'].forEach((d, i) => mk('N' + d.slice(8), d, true, true));
+    });
+    await expect(page.locator('.home .rr-name')).toHaveText(['N05', 'N04', 'N03', 'N02', 'N01']);
+    const warn = page.locator('.hidden-open');
+    await expect(warn).toContainText('1 Entwurf');
+    await expect(warn).toContainText('1 noch nicht eingetragen');
+    await warn.click();
+    await page.waitForSelector('.screen.history');
+  });
+
+  test('keine Warnung, wenn alles Offene sichtbar ist', async ({ page }) => {
+    await gotoApp(page);
+    await page.evaluate(() => { window.__gs.newDraft({ store: 'X', date: '2026-11-01' }); });
+    await expect(page.locator('.home .rr-name')).toHaveText(['X']);
+    await expect(page.locator('.hidden-open')).toHaveCount(0);
+  });
+});
