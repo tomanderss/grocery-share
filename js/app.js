@@ -12,7 +12,7 @@ import {
 } from './storage.js';
 import {
   formatCents, toCents, evenSplit, normalizeSplit, isEvenSplit, proportionalSplit, rebalanceSplit,
-  receiptSummary, monthSummary, itemsTotal, receiptMonth, moveById,
+  receiptSummary, monthSummary, itemsTotal, receiptMonth, moveById, sortByPurchaseDate, hiddenOpen,
   receiptPersonIds, shareIds, defaultParticipantIds, reassignSplits, unbookedCount, payerId, paidTotals,
   VAT_RATES, grossCents, vatTotals, itemGrossCents,
 } from './receipt.js';
@@ -1371,6 +1371,10 @@ const app = createApp({
     // Brutto je Position, je Steuersatz auf die Netto-Summe gerundet (wie der Bon)
     const itemGross = computed(() => (receipt.value ? itemGrossCents(receipt.value, state.settings) : []));
     const month = computed(() => monthFor(state.monthKey));
+    // Startseite: nach Einkaufsdatum; offene Bons jenseits der sichtbaren 5 melden
+    const recentSorted = computed(() => sortByPurchaseDate(state.receipts));
+    const recentReceipts = computed(() => recentSorted.value.slice(0, HOME_RECEIPTS));
+    const hiddenOpenInfo = computed(() => hiddenOpen(recentSorted.value, HOME_RECEIPTS));
     const monthReceipts = computed(() => receiptsOfMonth(state.monthKey));
     // Wer im Monat wie viel ausgelegt hat — nur die abgeschlossenen Bons, damit
     // es zur Tabelle darüber passt. Reine Information, keine Verrechnung.
@@ -1392,7 +1396,7 @@ const app = createApp({
     return {
       state,
       models: CLAUDE_MODELS,
-      receipt, summary, month, monthReceipts, monthPaid, totalsDiff, reviewCount, sortedRules,
+      receipt, summary, month, recentReceipts, hiddenOpenInfo, monthReceipts, monthPaid, totalsDiff, reviewCount, sortedRules,
       creditLeft, bonsLeft, apiCost,
       ic: (name, size) => icon(name, { size }),
       fmt, personName, categoryName, formatDate, formatDateShort, itemLabel, monthLabel, formatCost, formatUsd, totalApiCostUsd,
@@ -1480,13 +1484,19 @@ const app = createApp({
         </button>
       </div>
 
+      <button v-if="hiddenOpenInfo.drafts || hiddenOpenInfo.unbooked" class="ai-note warn hidden-open" @click="go('history')">
+        <span v-html="ic('warn', 16)"></span>
+        <span>Außerhalb der letzten {{ HOME_RECEIPTS }}:
+          <template v-if="hiddenOpenInfo.drafts">{{ hiddenOpenInfo.drafts }} {{ hiddenOpenInfo.drafts === 1 ? 'Entwurf' : 'Entwürfe' }}</template><template v-if="hiddenOpenInfo.drafts && hiddenOpenInfo.unbooked"> · </template><template v-if="hiddenOpenInfo.unbooked">{{ hiddenOpenInfo.unbooked }} noch nicht eingetragen</template>
+          — im Verlauf ansehen</span>
+      </button>
       <h2 class="section-title" v-if="state.receipts.length">
         Letzte Bons
         <span v-if="unbookedCount(state.receipts)" class="section-note">{{ unbookedCount(state.receipts) }} noch einzutragen</span>
         <span v-else class="section-note ok">alle eingetragen</span>
       </h2>
       <div class="receipt-list">
-${receiptRow('state.receipts.slice(0, HOME_RECEIPTS)', false)}
+${receiptRow('recentReceipts', false)}
       </div>
       <button v-if="state.receipts.length > HOME_RECEIPTS" class="btn btn-ghost wide" @click="go('history')">
         <span v-html="ic('receipt', 18)"></span> Ganzer Verlauf ({{ state.receipts.length }} Bons)
