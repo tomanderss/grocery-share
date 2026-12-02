@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.32';
-export const BUILD_HASH = 'ebfee03';
+export const BUILD      = '0.33';
+export const BUILD_HASH = 'c6277dd';
 
 export const CHANGELOG = [
+  {
+    "version": "0.33",
+    "date": "02.12.2026",
+    "changes": [
+      "- „Letzte Bons\" auf der Startseite sind jetzt nach Einkaufsdatum sortiert (neueste zuerst). Liegt ein Entwurf oder ein noch nicht eingetragener Bon außerhalb der fünf sichtbaren, erscheint darüber eine Warnung – ein Tipp öffnet den Verlauf."
+    ]
+  },
   {
     "version": "0.32",
     "date": "01.12.2026",
