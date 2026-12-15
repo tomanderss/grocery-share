@@ -4,7 +4,7 @@ import {
   toCents, formatCents, evenSplit, isEvenSplit, normalizeSplit, proportionalSplit, rebalanceSplit,
   splitAmount, effectiveItem, receiptSummary, itemsTotal, monthSummary, receiptMonth,
   receiptPersonIds, defaultParticipantIds, reassignSplits, splitEvenly, unbookedCount,
-  payerId, paidTotals, moveReceipt, moveById, mergeItemList, shareIds, sortByPurchaseDate, hiddenOpen,
+  payerId, paidTotals, moveReceipt, moveById, mergeItemList, shareIds, sortByPurchaseDate, hiddenOpen, purchaseKey, placeByPurchase,
   grossCents, vatTotals, VAT_RATES, itemGrossCents,
 } from '../../js/receipt.js';
 
@@ -684,5 +684,33 @@ describe('Letzte Bons nach Einkaufsdatum', () => {
     ];
     assert.deepEqual(hiddenOpen(list, 2), { drafts: 1, unbooked: 2 });
     assert.deepEqual(hiddenOpen(list, 5), { drafts: 0, unbooked: 0 });
+  });
+});
+
+describe('Reihenfolge nach Datum + Uhrzeit', () => {
+  test('purchaseKey: Uhrzeit zählt, ohne Uhrzeit früheste des Tages, ohne Datum ganz hinten', () => {
+    assert.equal(purchaseKey({ date: '2026-12-01', time: '14:05' }), '2026-12-01T14:05');
+    assert.equal(purchaseKey({ date: '2026-12-01' }), '2026-12-01T');
+    assert.equal(purchaseKey({ date: '' }), '');
+    const L = [
+      { id: 'a', date: '2026-12-01', time: '09:00', createdAt: 9 },
+      { id: 'b', date: '2026-12-01', time: '18:30', createdAt: 1 },
+      { id: 'c', date: '2026-12-01', createdAt: 5 },
+    ];
+    assert.deepEqual(sortByPurchaseDate(L).map((r) => r.id), ['b', 'a', 'c']);
+  });
+
+  test('placeByPurchase sortiert einen Bon ein, ohne manuelle Reihenfolge der übrigen anzutasten', () => {
+    // manuell: alt vor neu vertauscht
+    const L = [
+      { id: 'x', date: '2026-12-02', createdAt: 1 },
+      { id: 'y', date: '2026-12-05', createdAt: 2 },
+      { id: 'n', date: '2026-12-03', time: '10:00', createdAt: 3 },
+    ];
+    const out = placeByPurchase(L, 'n');
+    assert.deepEqual(out.map((r) => r.id), ['n', 'x', 'y']); // vor den ersten älteren
+    const same = [{ id: 'a', date: '2026-12-05' }, { id: 'b', date: '2026-12-01' }];
+    assert.equal(placeByPurchase(same, 'a'), same); // schon richtig → dieselbe Liste
+    assert.deepEqual(placeByPurchase(same, 'zz'), same);
   });
 });

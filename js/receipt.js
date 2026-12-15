@@ -541,13 +541,37 @@ export function moveById(list, id, toIndex) {
 
 export const moveReceipt = moveById;
 
-// Startseite „Letzte Bons": nach EINKAUFSDATUM, neueste zuerst (gleicher Tag →
-// zuletzt angelegter zuerst). Bons ohne gültiges Datum landen am Ende.
-// Der Verlauf behält dagegen die frei sortierbare Reihenfolge.
+// Einkaufszeitpunkt als sortierbarer Schlüssel: Datum + Uhrzeit (falls vom
+// Bon bekannt). Ohne Uhrzeit gilt der Bon innerhalb des Tages als früheste;
+// ohne gültiges Datum landet er ganz hinten.
+export function purchaseKey(r) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(r?.date || '')) return '';
+  return r.date + 'T' + (/^\d{2}:\d{2}$/.test(r?.time || '') ? r.time : '');
+}
+
+// a vor b? (<0) — neuester Einkauf zuerst, Gleichstand → zuletzt angelegt zuerst.
+export function comparePurchase(a, b) {
+  return purchaseKey(b).localeCompare(purchaseKey(a)) || (b?.createdAt || 0) - (a?.createdAt || 0);
+}
+
 export function sortByPurchaseDate(list) {
-  const key = (r) => (/^\d{4}-\d{2}-\d{2}$/.test(r?.date || '') ? r.date : '');
-  return (list || []).slice().sort((a, b) =>
-    key(b).localeCompare(key(a)) || (b.createdAt || 0) - (a.createdAt || 0));
+  return (list || []).slice().sort(comparePurchase);
+}
+
+// Die Bon-Reihenfolge ist EINE Liste (Verlauf = Startseite). Neue Bons und
+// Bons mit geändertem Datum/Uhrzeit werden hier chronologisch einsortiert:
+// vor den ersten Bon, der älter ist. Manuell verschobene übrige Bons bleiben
+// unangetastet.
+export function placeByPurchase(list, id) {
+  const r = (list || []).find((x) => x.id === id);
+  if (!r) return list;
+  const rest = list.filter((x) => x.id !== id);
+  // <= 0: bei Gleichstand (gleicher Zeitpunkt) vor die anderen — ein neuer Bon
+  // landet also vorne, wie bisher.
+  const i = rest.findIndex((x) => comparePurchase(r, x) <= 0);
+  const at = i < 0 ? rest.length : i;
+  rest.splice(at, 0, r);
+  return rest.every((x, k) => x === list[k]) ? list : rest;
 }
 
 // Was hängt außerhalb der sichtbaren `visible` Bons noch offen herum?

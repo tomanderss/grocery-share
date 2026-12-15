@@ -12,7 +12,7 @@ import {
 } from './storage.js';
 import {
   formatCents, toCents, evenSplit, normalizeSplit, isEvenSplit, proportionalSplit, rebalanceSplit,
-  receiptSummary, monthSummary, itemsTotal, receiptMonth, moveById, sortByPurchaseDate, hiddenOpen,
+  receiptSummary, monthSummary, itemsTotal, receiptMonth, moveById, placeByPurchase, hiddenOpen,
   receiptPersonIds, shareIds, defaultParticipantIds, reassignSplits, unbookedCount, payerId, paidTotals,
   VAT_RATES, grossCents, vatTotals, itemGrossCents,
 } from './receipt.js';
@@ -152,11 +152,12 @@ function currentReceipt() {
   return state.receipts.find((r) => r.id === state.currentId) || null;
 }
 
-function newDraft({ store = '', date = '', dateMissing = false, totalCents = 0, items = [], notes = '', apiCost = null, participantIds = null, netPrices = false, paidBy = null } = {}) {
+function newDraft({ store = '', date = '', time = '', dateMissing = false, totalCents = 0, items = [], notes = '', apiCost = null, participantIds = null, netPrices = false, paidBy = null } = {}) {
   const r = {
     id: newId('bon'),
     store,
     date: date || new Date().toISOString().slice(0, 10),
+    time: /^\d{2}:\d{2}$/.test(time) ? time : '', // Uhrzeit vom Bon, sortiert mit
     // true = Kaufdatum war auf dem Bon nicht lesbar, „heute" ist nur ein Platzhalter
     ...(dateMissing ? { dateMissing: true } : {}),
     createdAt: Date.now(),
@@ -173,8 +174,15 @@ function newDraft({ store = '', date = '', dateMissing = false, totalCents = 0, 
     items,
   };
   state.receipts.unshift(r);
-  persistReceipts();
+  repositionReceipt(r.id);
   return r;
+}
+
+// Bon chronologisch (Datum + Uhrzeit) in die eine Bon-Liste einsortieren.
+function repositionReceipt(id) {
+  const next = placeByPurchase(state.receipts, id);
+  if (next !== state.receipts) state.receipts = next;
+  persistReceipts();
 }
 
 function addManualReceipt() {
@@ -247,10 +255,13 @@ function deleteReceipt(r) {
 // Reiner Merker: „habe ich diesen Bon schon in mein Ausgaben-System übertragen?"
 // Wird nirgends verrechnet, steuert nur die Markierung in den Bon-Listen.
 // Datum von Hand gesetzt → der „nicht erkennbar"-Hinweis hat sich erledigt.
+// Datum/Uhrzeit von Hand gesetzt → „nicht erkennbar"-Hinweis erledigt, Bon
+// rutscht an seine chronologische Stelle.
 function onDateInput() {
   const r = currentReceipt();
-  if (r) delete r.dateMissing;
-  persistReceipts();
+  if (!r) return;
+  delete r.dateMissing;
+  repositionReceipt(r.id);
 }
 
 function toggleBooked(r) {
@@ -778,6 +789,7 @@ async function confirmAnalyze() {
       r.items = itemsFromAnalysis(result, receiptPersonIds(r, state.settings));
       if (result.store) r.store = result.store;
       if (/^\d{4}-\d{2}-\d{2}$/.test(result.date || '')) r.date = result.date;
+      if (/^\d{2}:\d{2}$/.test(result.time || '')) r.time = result.time;
       r.totalCents = toCents(result.total);
       r.notes = result.notes || '';
       if (apiCost) {
@@ -789,7 +801,7 @@ async function confirmAnalyze() {
         };
       }
       r.status = 'draft';
-      persistReceipts();
+      repositionReceipt(r.id);
     } else {
       r = buildDraftFromAnalysis(result, usage);
     }
@@ -893,6 +905,7 @@ function buildDraftFromAnalysis(result, usage = null) {
   return newDraft({
     store: result.store || '',
     date: dateOk ? result.date : new Date().toISOString().slice(0, 10),
+    time: result.time || '',
     // Datum nicht auf dem Bon erkennbar → heute eingetragen, Review weist darauf hin
     dateMissing: !dateOk,
     totalCents: toCents(result.total),
@@ -1372,9 +1385,11 @@ const app = createApp({
     const itemGross = computed(() => (receipt.value ? itemGrossCents(receipt.value, state.settings) : []));
     const month = computed(() => monthFor(state.monthKey));
     // Startseite: nach Einkaufsdatum; offene Bons jenseits der sichtbaren 5 melden
-    const recentSorted = computed(() => sortByPurchaseDate(state.receipts));
-    const recentReceipts = computed(() => recentSorted.value.slice(0, HOME_RECEIPTS));
-    const hiddenOpenInfo = computed(() => hiddenOpen(recentSorted.value, HOME_RECEIPTS));
+    // Startseite = die ersten Bons DERSELBEN Liste wie der Verlauf — manuelles
+    // Verschieben dort wirkt also auch hier; neue Bons sortieren sich per
+    // Datum + Uhrzeit ein (placeByPurchase).
+    const recentReceipts = computed(() => state.receipts.slice(0, HOME_RECEIPTS));
+    const hiddenOpenInfo = computed(() => hiddenOpen(state.receipts, HOME_RECEIPTS));
     const monthReceipts = computed(() => receiptsOfMonth(state.monthKey));
     // Wer im Monat wie viel ausgelegt hat — nur die abgeschlossenen Bons, damit
     // es zur Tabelle darüber passt. Reine Information, keine Verrechnung.
@@ -1521,7 +1536,7 @@ ${receiptRow('state.receipts', true)}
       <div class="card review-meta">
         <div class="meta-row">
           <label>Geschäft<input v-model="receipt.store" @change="persistReceipts" placeholder="z.B. REWE"></label>
-          <label>Datum<input type="date" v-model="receipt.date" :class="{ 'input-warn': receipt.dateMissing }" @change="onDateInput"></label>
+          <label>Datum<span class="date-time"><input type="date" v-model="receipt.date" :class="{ 'input-warn': receipt.dateMissing }" @change="onDateInput"><input type="time" v-model="receipt.time" @change="onDateInput" aria-label="Uhrzeit"></span></label>
         </div>
         <div class="meta-row">
           <label>Bon-Gesamtbetrag
@@ -1631,7 +1646,7 @@ ${receiptRow('state.receipts', true)}
         <div class="sum-head">
           <div>
             <div class="sum-store">{{ receipt.store || 'Ohne Namen' }}</div>
-            <div class="sum-date">{{ formatDate(receipt.date) }} · {{ receipt.items.length }} Positionen</div>
+            <div class="sum-date">{{ formatDate(receipt.date) }}<template v-if="receipt.time">, {{ receipt.time }} Uhr</template> · {{ receipt.items.length }} Positionen</div>
             <div class="sum-payer"><span v-html="ic('wallet', 14)"></span> Bezahlt von {{ payerName(receipt) }}</div>
             <div v-if="receipt.apiCost" class="sum-api">KI-Analyse: {{ apiCost(receipt.apiCost.usd) }} <span class="mut">({{ (receipt.apiCost.inputTokens + receipt.apiCost.outputTokens).toLocaleString('de-DE') }} Tokens)</span></div>
           </div>
