@@ -1124,3 +1124,41 @@ test.describe('Startseite: Letzte Bons', () => {
     await expect(page.locator('.hidden-open')).toHaveCount(0);
   });
 });
+
+test.describe('Eine Reihenfolge für Startseite und Verlauf', () => {
+  test('manuelles Verschieben im Verlauf wirkt auch auf „Letzte Bons"', async ({ page }) => {
+    await gotoApp(page);
+    await page.evaluate(() => {
+      ['2026-11-01', '2026-11-02'].forEach((d) => { const r = window.__gs.newDraft({ store: 'B' + d.slice(8), date: d }); r.status = 'final'; r.booked = true; });
+      window.__gs.state.screen = 'history';
+    });
+    await expect(page.locator('.history .rr-name')).toHaveText(['B02', 'B01']);
+    const g = await page.locator('.history .rr-grip').first().boundingBox();
+    const t = await page.locator('.history .receipt-row').nth(1).boundingBox();
+    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(g.x + g.width / 2, t.y + t.height - 4, { steps: 8 });
+    await page.mouse.up();
+    await expect(page.locator('.history .rr-name')).toHaveText(['B01', 'B02']);
+    await page.evaluate(() => { window.__gs.state.screen = 'home'; });
+    await expect(page.locator('.home .rr-name')).toHaveText(['B01', 'B02']);
+  });
+
+  test('gleicher Tag: Uhrzeit entscheidet, Ändern der Uhrzeit sortiert neu ein', async ({ page }) => {
+    await gotoApp(page);
+    await page.evaluate(() => {
+      window.__gs.newDraft({ store: 'Abend', date: '2026-12-01', time: '19:00' });
+      window.__gs.newDraft({ store: 'Morgen', date: '2026-12-01', time: '08:00' });
+    });
+    await expect(page.locator('.home .rr-name')).toHaveText(['Abend', 'Morgen']);
+    await page.evaluate(() => {
+      const r = window.__gs.state.receipts.find((x) => x.store === 'Morgen');
+      window.__gs.state.currentId = r.id; window.__gs.state.screen = 'review';
+    });
+    await page.waitForSelector('.screen.review');
+    await page.locator('input[type=time]').fill('21:15');
+    await page.locator('input[type=time]').dispatchEvent('change');
+    await page.evaluate(() => { window.__gs.state.screen = 'home'; });
+    await expect(page.locator('.home .rr-name')).toHaveText(['Morgen', 'Abend']);
+  });
+});

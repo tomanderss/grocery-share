@@ -110,10 +110,11 @@ function extractionSchema(settings) {
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['store', 'date', 'total', 'items', 'notes', 'netPrices'],
+    required: ['store', 'date', 'time', 'total', 'items', 'notes', 'netPrices'],
     properties: {
       store: { type: 'string', description: 'Name des Geschäfts, z.B. REWE, EDEKA, Rossmann, ALDI. Leer wenn unlesbar.' },
       date: { type: 'string', description: 'Kaufdatum als YYYY-MM-DD, leer wenn unlesbar.' },
+      time: { type: 'string', description: 'Uhrzeit des Einkaufs als HH:MM (24 h), leer wenn nicht auf dem Bon.' },
       total: { type: 'number', description: 'Zu zahlender Gesamtbetrag des Bons in Euro (nach allen Rabatten und Pfand).' },
       notes: { type: 'string', description: 'Kurzer Hinweis auf Unklarheiten (unleserliche Zeilen etc.), sonst leer.' },
       netPrices: {

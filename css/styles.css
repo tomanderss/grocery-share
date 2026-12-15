@@ -144,6 +144,9 @@ label { display: flex; flex-direction: column; gap: 4px; font-size: .76rem; colo
   background: var(--bg2); border-radius: 10px; padding: 9px 11px; }
 .ai-note.warn { color: var(--warn); background: var(--warn-soft); }
 .input-warn { border-color: var(--warn) !important; }
+.date-time { display: flex; gap: 6px; }
+.date-time input[type=date] { flex: 1 1 auto; min-width: 0; }
+.date-time input[type=time] { flex: 0 0 5.6em; min-width: 0; }
 
 .item-list { display: flex; flex-direction: column; gap: 10px; }
 /* Positionskarte: Name oben in voller Breite (umbrechend, damit lange
