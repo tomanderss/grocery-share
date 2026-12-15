@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.33';
-export const BUILD_HASH = 'c6277dd';
+export const BUILD      = '0.34';
+export const BUILD_HASH = 'b8bb745';
 
 export const CHANGELOG = [
+  {
+    "version": "0.34",
+    "date": "15.12.2026",
+    "changes": [
+      "- Startseite und Verlauf haben jetzt dieselbe Reihenfolge: was du im Verlauf verschiebst, gilt auch für „Letzte Bons\". Neue Bons sortieren sich nach Einkaufsdatum UND Uhrzeit ein – die KI liest die Uhrzeit vom Bon, im Bon lässt sie sich neben dem Datum anpassen."
+    ]
+  },
   {
     "version": "0.33",
     "date": "02.12.2026",
