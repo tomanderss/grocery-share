@@ -1534,20 +1534,24 @@ ${receiptRow('state.receipts', true)}
     <!-- ═══ REVIEW (Bon prüfen) ═══ -->
     <main v-else-if="state.screen === 'review' && receipt" class="screen review">
       <div class="card review-meta">
+        <!-- Raster 2×2: Geschäft | Datum / Uhrzeit | Bon-Gesamtbetrag — jedes Feld
+             in eigener Zelle, damit native Datum-/Uhrzeit-Felder (iOS) sich nicht
+             gegenseitig überdecken. -->
         <div class="meta-row">
           <label>Geschäft<input v-model="receipt.store" @change="persistReceipts" placeholder="z.B. REWE"></label>
-          <label>Datum<span class="date-time"><input type="date" v-model="receipt.date" :class="{ 'input-warn': receipt.dateMissing }" @change="onDateInput"><input type="time" v-model="receipt.time" @change="onDateInput" aria-label="Uhrzeit"></span></label>
+          <label>Datum<input type="date" v-model="receipt.date" :class="{ 'input-warn': receipt.dateMissing }" @change="onDateInput"></label>
         </div>
         <div class="meta-row">
+          <label>Uhrzeit<input type="time" v-model="receipt.time" @change="onDateInput"></label>
           <label>Bon-Gesamtbetrag
             <input inputmode="decimal" :value="receipt.totalCents ? (receipt.totalCents / 100).toFixed(2).replace('.', ',') : ''"
                    @change="onTotalInput(receipt, $event)" placeholder="0,00">
           </label>
-          <div class="meta-check" :class="{ ok: totalsDiff === 0 && receipt.totalCents, bad: totalsDiff !== 0 && receipt.totalCents }">
-            <template v-if="!receipt.totalCents">Summe der Positionen: {{ fmt(summary.grandTotal) }}</template>
-            <template v-else-if="totalsDiff === 0"><span v-html="ic('check', 16)"></span> Positionen stimmen mit dem Bon überein</template>
-            <template v-else><span v-html="ic('warn', 16)"></span> Differenz {{ fmt(totalsDiff, { sign: true }) }} zu den Positionen</template>
-          </div>
+        </div>
+        <div class="meta-check" :class="{ ok: totalsDiff === 0 && receipt.totalCents, bad: totalsDiff !== 0 && receipt.totalCents }">
+          <template v-if="!receipt.totalCents">Summe der Positionen: {{ fmt(summary.grandTotal) }}</template>
+          <template v-else-if="totalsDiff === 0"><span v-html="ic('check', 16)"></span> Positionen stimmen mit dem Bon überein</template>
+          <template v-else><span v-html="ic('warn', 16)"></span> Differenz {{ fmt(totalsDiff, { sign: true }) }} zu den Positionen</template>
         </div>
         <div class="who-row price-mode">
           <span class="who-label">Preise:</span>
