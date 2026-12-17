@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.34';
-export const BUILD_HASH = 'b8bb745';
+export const BUILD      = '0.35';
+export const BUILD_HASH = 'c307058';
 
 export const CHANGELOG = [
+  {
+    "version": "0.35",
+    "date": "17.12.2026",
+    "changes": [
+      "- Bon bearbeiten: Datum, Uhrzeit, Geschäft und Gesamtbetrag stehen jetzt sauber in einem 2×2-Raster – das Uhrzeit-Feld überdeckt das Datum nicht mehr."
+    ]
+  },
   {
     "version": "0.34",
     "date": "15.12.2026",
