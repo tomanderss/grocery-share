@@ -1,0 +1,1 @@
+- Bon bearbeiten: Datum, Uhrzeit, Geschäft und Gesamtbetrag stehen jetzt sauber in einem 2×2-Raster – das Uhrzeit-Feld überdeckt das Datum nicht mehr.
