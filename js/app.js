@@ -335,15 +335,37 @@ function finalizeReceipt() {
   toast(r.wasFinal ? 'Änderungen lokal gespeichert — keine KI-Kosten' : 'Bon abgeschlossen — Zuordnungen gelernt');
 }
 
+// Was „Bearbeiten" sichert und „Verwerfen" wiederherstellt — und woran beim
+// Verlassen erkannt wird, ob überhaupt etwas geändert wurde.
+function editSnapshot(r) {
+  return {
+    store: r.store, date: r.date, time: r.time || '', totalCents: r.totalCents, notes: r.notes,
+    paidBy: r.paidBy, participantIds: r.participantIds, netPrices: !!r.netPrices,
+    items: (r.items || []).map(({ touched, ...rest }) => rest),
+  };
+}
+
+// Review verlassen (Zurück): wurde ein abgeschlossener Bon nur geöffnet und
+// nichts geändert, wird er still wieder abgeschlossen — kein Phantom-Entwurf.
+function closeReviewIfUnchanged() {
+  const r = currentReceipt();
+  if (!r || r.status !== 'draft' || !r.wasFinal || !r.editBackup) return;
+  const same = JSON.stringify(editSnapshot(r)) === JSON.stringify(editSnapshot({ ...r, ...r.editBackup }));
+  if (!same) return;
+  delete r.editBackup;
+  r.status = 'final';
+  r.items.forEach((i) => { i.touched = false; });
+  persistReceipts();
+  log('bon', 'edit closed unchanged', { store: r.store });
+}
+
 function reopenReceipt() {
   const r = currentReceipt();
   if (!r) return;
   // Sicherungskopie für „Verwerfen" — überlebt auch einen App-Neustart mitten
   // in der Bearbeitung. apiCost/attachmentCount bleiben bewusst außen vor
   // (ausgegebenes Guthaben und angehängte Originale sind nicht rückholbar).
-  r.editBackup = JSON.parse(JSON.stringify({
-    store: r.store, date: r.date, totalCents: r.totalCents, notes: r.notes, items: r.items,
-  }));
+  r.editBackup = JSON.parse(JSON.stringify(editSnapshot(r)));
   r.status = 'draft';
   r.wasFinal = true; // UI zeigt dann „Änderungen speichern" statt „Abschließen"
   persistReceipts();
@@ -1418,7 +1440,11 @@ const app = createApp({
       costFactor: () => costFactor(state.credit),
       setCreditAnchor, correctCredit, resetCostFactor,
       personIds,
-      go: (screen) => { state.screen = screen; if (screen === 'chat') queueMicrotask(scrollChat); },
+      go: (screen) => {
+        if (state.screen === 'review' && screen !== 'review') closeReviewIfUnchanged();
+        state.screen = screen;
+        if (screen === 'chat') queueMicrotask(scrollChat);
+      },
       addManualReceipt, onFilePicked, confirmAnalyze, openReceipt, deleteReceipt, startDrag, startPersonDrag, onDateInput,
       openOriginals, openPdf,
       addItem, removeItem, onPriceInput, onNameInput, onTotalInput, setQuickSplit, splitMode, splitLabel,
