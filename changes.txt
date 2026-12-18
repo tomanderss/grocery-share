@@ -1,2 +1,0 @@
-- Behoben: Bon nur zum Ansehen bearbeitet und ohne Änderung zurück → er wurde trotzdem zum Entwurf. Jetzt bleibt er abgeschlossen; nur echte Änderungen lassen einen Entwurf zurück.
-- Behoben: Das leere Uhrzeit-Feld war auf dem iPhone breiter/höher als seine Zelle und überdeckte den Gesamtbetrag.

@@ -1,8 +1,16 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.35';
-export const BUILD_HASH = 'c307058';
+export const BUILD      = '0.36';
+export const BUILD_HASH = '43d688b';
 
 export const CHANGELOG = [
+  {
+    "version": "0.36",
+    "date": "18.12.2026",
+    "changes": [
+      "- Behoben: Bon nur zum Ansehen bearbeitet und ohne Änderung zurück → er wurde trotzdem zum Entwurf. Jetzt bleibt er abgeschlossen; nur echte Änderungen lassen einen Entwurf zurück.",
+      "- Behoben: Das leere Uhrzeit-Feld war auf dem iPhone breiter/höher als seine Zelle und überdeckte den Gesamtbetrag."
+    ]
+  },
   {
     "version": "0.35",
     "date": "17.12.2026",
