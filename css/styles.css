@@ -58,11 +58,14 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 /* Datums-Inputs haben in WebKit/Chrome eine intrinsische Mindestbreite und eine
    eigene Höhe — auf Feldgröße der übrigen Inputs zwingen, sonst ragt das Feld
    aus dem Raster bzw. Bildschirm heraus. */
-input[type="date"] {
-  -webkit-appearance: none; appearance: none;
-  min-height: 36px; max-width: 100%;
+input[type="date"], input[type="time"] {
+  -webkit-appearance: none; appearance: none; display: block;
+  height: 36px; min-height: 36px; max-width: 100%; line-height: 20px;
 }
-input[type="date"]::-webkit-date-and-time-value { text-align: left; }
+/* iOS gibt einem LEEREN Datum-/Uhrzeit-Feld eine eigene Größe (breiter + höher
+   als die Zelle) — feste Höhe oben, Wert linksbündig. */
+input[type="date"]::-webkit-date-and-time-value,
+input[type="time"]::-webkit-date-and-time-value { text-align: left; min-height: 20px; }
 label { display: flex; flex-direction: column; gap: 4px; font-size: .76rem; color: var(--text2); font-weight: 600; }
 
 .chip { display: inline-flex; align-items: center; gap: 4px; font-size: .7rem; font-weight: 600;
@@ -135,7 +138,7 @@ label { display: flex; flex-direction: column; gap: 4px; font-size: .76rem; colo
 
 /* ── Review ── */
 .review-meta { display: flex; flex-direction: column; gap: 9px; margin-bottom: 10px; }
-.meta-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: end; }
+.meta-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: start; }
 .meta-row label { min-width: 0; } /* Grid-Kinder dürfen unter Inhaltsbreite schrumpfen */
 .meta-check { font-size: .74rem; color: var(--text3); display: flex; align-items: center; gap: 5px; padding: 0 2px; line-height: 1.3; }
 .meta-check.ok { color: var(--good); }

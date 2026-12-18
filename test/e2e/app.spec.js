@@ -90,6 +90,32 @@ test.describe('Bon-Workflow (manuell)', () => {
     await expect(page.locator('.cat-items li').first().locator('.ci-price')).toHaveText('4,99 €');
   });
 
+  test('Bearbeiten öffnen und ohne Änderung zurück → kein Entwurf; mit Änderung → Entwurf', async ({ page }) => {
+    await gotoApp(page);
+    await seedReceipt(page, { store: 'REWE', items: [item({ name: 'Brot', priceCents: 300, priceInput: '3,00' })] });
+    await page.locator('.review-actions .btn-primary').click();
+    await page.waitForSelector('.screen.summary');
+    const state = () => page.evaluate(() => { const r = window.__gs.state.receipts[0]; return [r.status, 'editBackup' in r]; });
+
+    // nur öffnen, Splits antippen ohne Änderung, zurück
+    await page.locator('.sum-actions .btn', { hasText: 'Bearbeiten' }).click();
+    await page.waitForSelector('.screen.review');
+    await page.locator('.topbar .iconbtn').click();
+    await page.waitForSelector('.screen.home');
+    expect(await state()).toEqual(['final', false]);
+    await expect(page.locator('.home .rr-date')).not.toContainText('Entwurf');
+
+    // mit echter Änderung zurück → bleibt Entwurf
+    await page.evaluate(() => { window.__gs.state.currentId = window.__gs.state.receipts[0].id; window.__gs.state.screen = 'summary'; });
+    await page.locator('.sum-actions .btn', { hasText: 'Bearbeiten' }).click();
+    await page.waitForSelector('.screen.review');
+    await page.locator('.item-price').first().fill('4,00');
+    await page.locator('.item-price').first().dispatchEvent('change');
+    await page.locator('.topbar .iconbtn').click();
+    await page.waitForSelector('.screen.home');
+    expect(await state()).toEqual(['draft', true]);
+  });
+
   test('Verwerfen stellt den Bon beim Bearbeiten unverändert wieder her', async ({ page }) => {
     await gotoApp(page);
     await seedReceipt(page, {
