@@ -707,7 +707,10 @@ function setKind(item, kind) {
 // Jeder KI-Aufruf kostet Guthaben — deshalb wird NIE direkt analysiert, sondern
 // erst ein Bestätigungsdialog mit Kostenschätzung gezeigt (Ø der letzten
 // Analysen). forReceiptId gesetzt = bewusste NEU-Analyse eines bestehenden Bons.
-const MAX_ANALYZE_FILES = 8;
+const MAX_ANALYZE_FILES = 20;
+// Die API nimmt höchstens 32 MB je Anfrage (Base64 zählt voll). Fotos teilen
+// sich dieses Budget; PDFs gehen unverändert raus und werden nur geprüft.
+const MAX_UPLOAD_CHARS = 30_000_000;
 
 async function onFilePicked(ev, forReceiptId = null) {
   let files = [...(ev.target.files || [])];
@@ -724,7 +727,14 @@ async function onFilePicked(ev, forReceiptId = null) {
     files = files.slice(0, MAX_ANALYZE_FILES);
   }
   try {
-    const preparedList = await Promise.all(files.map(prepareFile));
+    // Nacheinander statt parallel: 20 entpackte Kamerafotos gleichzeitig
+    // sprengen auf dem Handy den Speicher.
+    const budget = Math.floor(MAX_UPLOAD_CHARS / files.length);
+    const preparedList = [];
+    for (const f of files) preparedList.push(await prepareFile(f, budget));
+    if (preparedList.reduce((a, f) => a + f.base64.length, 0) > MAX_UPLOAD_CHARS) {
+      throw new Error('Die Dateien sind zusammen zu groß (max. ca. 22 MB). Bitte weniger oder kleinere PDFs wählen.');
+    }
     const avg = calibratedUsd(avgAnalysisCostUsd(state.receipts), state.credit);
     state.analyzeConfirm = {
       preparedList,
@@ -849,7 +859,9 @@ async function confirmAnalyze() {
 
 // Bilder clientseitig verkleinern (max. 2000px Kante, JPEG) — spart Tokens und
 // umgeht das 5-MB-Limit der API; PDFs unverändert als Dokument senden.
-async function prepareFile(file) {
+// maxChars: Base64-Budget dieses Bildes — nur wenn es überschritten wird, sinken
+// schrittweise Qualität und zuletzt Auflösung.
+async function prepareFile(file, maxChars = Infinity) {
   if (file.type === 'application/pdf') {
     return { base64: await fileToBase64(file), mediaType: 'application/pdf' };
   }
@@ -857,14 +869,18 @@ async function prepareFile(file) {
     throw new Error('Bitte ein Foto (JPG/PNG/HEIC via Kamera) oder PDF auswählen.');
   }
   const img = await loadImage(file);
-  const maxEdge = 2000;
-  const scale = Math.min(1, maxEdge / Math.max(img.width, img.height));
   const canvas = document.createElement('canvas');
-  canvas.width = Math.round(img.width * scale);
-  canvas.height = Math.round(img.height * scale);
-  canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-  const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
-  return { base64: dataUrl.split(',')[1], mediaType: 'image/jpeg' };
+  let base64 = '';
+  for (const [maxEdge, quality] of [[2000, 0.88], [2000, 0.75], [2000, 0.6], [1600, 0.6], [1200, 0.6]]) {
+    const scale = Math.min(1, maxEdge / Math.max(img.width, img.height));
+    canvas.width = Math.round(img.width * scale);
+    canvas.height = Math.round(img.height * scale);
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    base64 = canvas.toDataURL('image/jpeg', quality).split(',')[1];
+    if (base64.length <= maxChars) break;
+  }
+  canvas.width = canvas.height = 0; // Speicher sofort freigeben (iOS)
+  return { base64, mediaType: 'image/jpeg' };
 }
 
 function fileToBase64(file) {

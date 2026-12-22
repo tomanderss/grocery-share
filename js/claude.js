@@ -210,7 +210,8 @@ export async function analyzeReceipt({ settings, files, ruleLines }) {
     apiKey: settings.apiKey,
     body: {
       model: settings.model,
-      max_tokens: 16000,
+      // sehr lange Bons (viele Aufnahmen) brauchen mehr Platz für die Positionsliste
+      max_tokens: files.length > 8 ? 32000 : 16000,
       system: extractionPrompt(settings, ruleLines, files.length),
       output_config: { format: { type: 'json_schema', schema: extractionSchema(settings) } },
       messages: [{

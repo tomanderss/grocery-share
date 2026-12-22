@@ -1188,3 +1188,33 @@ test.describe('Eine Reihenfolge für Startseite und Verlauf', () => {
     await expect(page.locator('.home .rr-name')).toHaveText(['Morgen', 'Abend']);
   });
 });
+
+test.describe('Viele Aufnahmen', () => {
+  test('bis zu 20 Fotos je Bon, zusammen unter dem Upload-Limit', async ({ page }) => {
+    test.setTimeout(90000);
+    await gotoApp(page);
+    await page.evaluate(async () => {
+      window.__gs.state.settings.apiKey = 'test';
+      // Rauschen komprimiert schlecht → Worst Case für die Dateigröße
+      const c = document.createElement('canvas');
+      c.width = 1500; c.height = 2000;
+      const ctx = c.getContext('2d');
+      const d = ctx.createImageData(c.width, c.height);
+      for (let i = 0; i < d.data.length; i++) d.data[i] = i % 4 === 3 ? 255 : Math.random() * 256;
+      ctx.putImageData(d, 0, 0);
+      const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.95));
+      const dt = new DataTransfer();
+      for (let i = 0; i < 21; i++) dt.items.add(new File([blob], `bon${i}.jpg`, { type: 'image/jpeg' }));
+      const input = document.querySelector('.home input[type=file][multiple]');
+      input.files = dt.files;
+      input.dispatchEvent(new Event('change'));
+    });
+    await page.waitForFunction(() => !!window.__gs.state.analyzeConfirm, null, { timeout: 60000 });
+    const res = await page.evaluate(() => {
+      const c = window.__gs.state.analyzeConfirm;
+      return { pages: c.pages, chars: c.preparedList.reduce((a, f) => a + f.base64.length, 0) };
+    });
+    expect(res.pages).toBe(20);
+    expect(res.chars).toBeLessThanOrEqual(30_000_000);
+  });
+});
