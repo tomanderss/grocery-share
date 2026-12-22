@@ -1,1 +1,0 @@
-- Pro Bon lassen sich jetzt bis zu 20 Aufnahmen auf einmal auswählen (vorher 8).
