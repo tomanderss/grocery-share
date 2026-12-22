@@ -1,8 +1,15 @@
 // Auto-generiert von build.js — nicht manuell bearbeiten!
-export const BUILD      = '0.36';
-export const BUILD_HASH = '43d688b';
+export const BUILD      = '0.37';
+export const BUILD_HASH = '0cc273e';
 
 export const CHANGELOG = [
+  {
+    "version": "0.37",
+    "date": "22.12.2026",
+    "changes": [
+      "- Pro Bon lassen sich jetzt bis zu 20 Aufnahmen auf einmal auswählen (vorher 8)."
+    ]
+  },
   {
     "version": "0.36",
     "date": "18.12.2026",
